@@ -348,13 +348,13 @@ class ProviderStore:
             return False
 
     def get_models_for_provider(self, provider: str) -> list[str]:
-        """获取某提供商的推荐模型列表。
+        """获取已配置默认模型与该提供商的推荐模型列表。
 
         Args:
             provider: 提供商名。
 
         Returns:
-            模型名列表（带提供商前缀）。
+            模型名列表（带提供商前缀），已配置默认模型优先且不重复。
         """
         # 常见提供商模型映射
         _MODELS_MAP: dict[str, list[str]] = {
@@ -411,7 +411,19 @@ class ProviderStore:
                 "mistral/open-mixtral-8x7b",
             ],
         }
-        return _MODELS_MAP.get(provider.lower(), [])
+        models = _MODELS_MAP.get(provider.lower(), [])
+        with self._lock:
+            info = self._providers.get(provider)
+            default_model = info.default_model if info else None
+        if not default_model:
+            return models
+        prefix = models[0].split("/", 1)[0] if models else provider
+        model = (
+            default_model
+            if default_model.startswith(f"{prefix}/")
+            else f"{prefix}/{default_model}"
+        )
+        return list(dict.fromkeys([model, *models]))
 
     def resolve(self, model: str | None = None) -> tuple[str, str | None, str | None]:
         """解析模型的最终调用参数。

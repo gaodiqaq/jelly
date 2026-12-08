@@ -126,3 +126,52 @@ def test_upsert_provider_default_model(tmp_path: Path) -> None:
 
     reloaded = ProviderStore(path)
     assert reloaded.get_provider("openai").default_model == "gpt-4o-mini"
+
+
+def test_configured_model_is_selectable_after_reload(tmp_path: Path) -> None:
+    """Custom models remain selectable after saving and reopening Jelly."""
+    path = tmp_path / "runtime.yaml"
+    store = ProviderStore(path)
+    recommended = store.get_models_for_provider("openai")
+    store.upsert_provider("openai", default_model="Qwen4-35B-A3B")
+
+    reloaded = ProviderStore(path)
+    assert reloaded.get_models_for_provider("openai") == [
+        "openai/Qwen4-35B-A3B",
+        *recommended,
+    ]
+
+
+@pytest.mark.parametrize("default_model", ["gpt-4o-mini", "openai/gpt-4o-mini"])
+def test_configured_recommended_model_is_first_without_duplicates(
+    tmp_path: Path, default_model: str
+) -> None:
+    """A prefixed model must not gain another prefix or a duplicate menu entry."""
+    store = ProviderStore(tmp_path / "runtime.yaml")
+    recommended = store.get_models_for_provider("openai")
+    store.upsert_provider("openai", default_model=default_model)
+
+    assert store.get_models_for_provider("openai") == [
+        "openai/gpt-4o-mini",
+        *(model for model in recommended if model != "openai/gpt-4o-mini"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("provider", "default_model", "expected"),
+    [
+        ("openai", "org/model", "openai/org/model"),
+        ("openai", "openai/org/model", "openai/org/model"),
+        ("local", "org/model", "local/org/model"),
+        ("google", "custom-model", "gemini/custom-model"),
+        ("google", "gemini/custom-model", "gemini/custom-model"),
+    ],
+)
+def test_configured_model_preserves_paths_and_provider_aliases(
+    tmp_path: Path, provider: str, default_model: str, expected: str
+) -> None:
+    """Model IDs can contain organization paths or use an aliased LiteLLM prefix."""
+    store = ProviderStore(tmp_path / "runtime.yaml")
+    store.upsert_provider(provider, default_model=default_model)
+
+    assert store.get_models_for_provider(provider)[0] == expected
